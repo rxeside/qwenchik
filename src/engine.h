@@ -9,6 +9,12 @@
 // Opaque-структура, детали реализации в engine.c
 typedef struct Engine Engine;
 
+// Позволяет задать температуру сэмплирования (по умолчанию 1.0)
+void engine_set_temperature(Engine *e, float temperature);
+
+// задать зерно (seed) для генератора случайных чисел
+void engine_set_seed(Engine *e, unsigned int seed);
+
 // Вызывается один раз на каждый сгенерированный токен.
 typedef int (*TokenCallback)(Engine *e, int token_id, void *ctx);
 

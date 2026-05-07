@@ -13,6 +13,43 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+// Простой потокобезопасный генератор случайных чисел (xorshift32)
+static unsigned int xorshift32(unsigned int *state) {
+    unsigned int x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
+}
+
+// Возвращает случайное число в [0, 1)
+static float rand_uniform(unsigned int *state) {
+    return (xorshift32(state) & 0xFFFFFF) / (float)0x1000000;
+}
+
+// Сэмплирует индекс токена из логитов с заданной температурой
+static int sample_token(float *logits, int n_vocab, float temperature, unsigned int *rng_state) {
+    // Применяем температуру: делим логиты на T
+    for (int i = 0; i < n_vocab; i++) {
+        logits[i] /= temperature;
+    }
+    // softmax для получения вероятностей
+    softmax(logits, n_vocab);   // <-- предполагается, что math_ops.h предоставляет softmax
+
+    // Сэмплирование по CDF
+    float r = rand_uniform(rng_state);
+    float cum = 0.0f;
+    for (int i = 0; i < n_vocab; i++) {
+        cum += logits[i];
+        if (r < cum) {
+            return i;
+        }
+    }
+    // на случай погрешности округления возвращаем последний
+    return n_vocab - 1;
+}
+
 // Гиперпараметры модели.
 typedef struct {
     int   d_model, n_layers, n_heads_q, n_heads_kv, head_dim, d_ff;
@@ -64,6 +101,8 @@ struct Engine {
     Tokenizer tok;
     int pos; // текущая позиция в KV-кэше
     gguf_ctx_t *gguf; // GGUF-контекст, хранится, т.к. держит в себе строками словаря
+    float temperature;            // температура сэмплирования
+    unsigned int rng_state;      // состояние генератора случайных чисел
     // статистика
     long   prefill_tokens;
     double prefill_ms;
@@ -296,6 +335,8 @@ Engine *engine_load(const char *model_path) {
     kv->k = calloc(1, kvsz);
     kv->v = calloc(1, kvsz);
 
+    e->temperature = 1.0f;
+    e->rng_state   = 42;
     e->pos = 0;
     return e;
 }
@@ -320,7 +361,7 @@ void engine_generate(Engine *e, const char *prompt,
 
     // генерация
     for (;;) {
-        int next = argmax(logits, e->cfg.vocab_size);
+        int next = sample_token(logits, e->cfg.vocab_size, e->temperature, &e->rng_state);
         if (next == e->tok.eos_id) break;
         double tg0 = now_ms();
         if (cb(e, next, cb_ctx) != 0) break;
@@ -375,4 +416,12 @@ void engine_free(Engine *e) {
     free(e->tok.vocab);
     tok_free(&e->tok);
     free(e);
+}
+
+void engine_set_temperature(Engine *e, float temperature) {
+    e->temperature = temperature;
+}
+
+void engine_set_seed(Engine *e, unsigned int seed) {
+    e->rng_state = seed;
 }

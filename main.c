@@ -190,8 +190,14 @@ static int read_user_input(char *buf, int maxlen) {
 
 int main(int argc, char **argv) {
     const char *model_path = NULL;
+    float temperature = 1.0f;
+    int seed = 42;
     for (int i = 1; i < argc; i++) {
-        if (!model_path) {
+        if (strcmp(argv[i], "--temp") == 0 && i+1 < argc) {
+            temperature = atof(argv[++i]);
+        } else if (strcmp(argv[i], "--seed") == 0 && i+1 < argc) {
+            seed = atoi(argv[++i]);
+        } else if (!model_path) {
             model_path = argv[i];
         } else {
             fprintf(stderr, "ошибка: неизвестный аргумент '%s'\n", argv[i]);
@@ -207,8 +213,10 @@ int main(int argc, char **argv) {
 
     Engine *e = engine_load(model_path);
     if (!e) { fprintf(stderr, "завершилось с ошибкой.\n"); return 1; }
-
+    engine_set_temperature(e, temperature);
+    engine_set_seed(e, seed);
     fprintf(stderr, "Чат с Qwen2.5-0.5B-Instruct (нажмите Esc или Ctrl-C для выхода)\n\n");
+    fprintf(stderr, "Температура: %.2f, seed: %d\n\n", temperature, seed);
 
     // Запуск инференс-потока.
     pthread_create(&s_inf_thread, NULL, inf_thread, NULL);
