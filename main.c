@@ -10,6 +10,7 @@
 #include <stdatomic.h>
 #include <sys/select.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include "engine.h"
 #include "chat.h"
@@ -76,6 +77,7 @@ static int token_cb(Engine *e, int token_id, void *ctx) {
 typedef struct {
     Engine     *engine;
     const char *prompt;  // сформатированная строка в формате ChatML, время жизни управляется вызывающим кодом
+    float      temperature;
     ReplyBuf   *reply;
 } GenArgs;
 
@@ -108,8 +110,7 @@ static void *inf_thread(void *arg) {
         s_job_running = 1;
         pthread_mutex_unlock(&s_job_mutex);
 
-        // Запускаем инференс
-        engine_generate(a->engine, a->prompt, token_cb, a->reply);
+        engine_generate(a->engine, a->prompt, a->temperature, token_cb, a->reply);
 
         pthread_mutex_lock(&s_job_mutex);
         s_job_running = 0;
@@ -190,14 +191,20 @@ static int read_user_input(char *buf, int maxlen) {
 
 int main(int argc, char **argv) {
     const char *model_path = NULL;
+    float temperature = 0.7f;
+
     for (int i = 1; i < argc; i++) {
-        if (!model_path) {
+        if (strcmp(argv[i], "--temp") == 0 && i + 1 < argc) {
+            temperature = atof(argv[++i]);
+        } else if (!model_path) {
             model_path = argv[i];
         } else {
             fprintf(stderr, "ошибка: неизвестный аргумент '%s'\n", argv[i]);
             return 1;
         }
     }
+    srand((unsigned int)time(NULL));
+
     if (!model_path) {
         fprintf(stderr, "Использование: %s <model.gguf>\n", argv[0]);
         return 1;
@@ -238,7 +245,7 @@ int main(int argc, char **argv) {
 
         // Запуск задачу на инференс-потоке.
         atomic_store(&stop_requested, 0);
-        GenArgs args = { e, prompt, &reply };
+        GenArgs args = { e, prompt, temperature, &reply };
         run_job(&args);
         free(prompt);
 

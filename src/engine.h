@@ -18,7 +18,7 @@ Engine *engine_load(const char *model_path);
 
 // Запускает инференс на предформатированную строку промпта.
 // Вызыввет cb(engine, token_id, cb_ctx) на каждый сгенерированный токен.
-void engine_generate(Engine *e, const char *prompt,
+void engine_generate(Engine *e, const char *prompt, float temperature,
                      TokenCallback cb, void *cb_ctx);
 
 // Декодирует ID токена в UTF8-строку.
