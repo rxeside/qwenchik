@@ -309,51 +309,42 @@ typedef struct {
     int   id;
 } ProbIndex;
 
-// Функция сравнения для qsort (сортируем по убыванию вероятности)
 static int cmp_prob(const void *a, const void *b) {
     float pa = ((const ProbIndex*)a)->prob;
     float pb = ((const ProbIndex*)b)->prob;
     return (pa > pb) ? -1 : (pa < pb ? 1 : 0);
 }
 
-// Продвинутое семплирование с Temperature и Top-P
 static int sample_logits(float *logits, int n, float temp, float top_p) {
     if (temp < 1e-4f) {
-        return argmax(logits, n); // Жадное декодирование
+        return argmax(logits, n);
     }
 
-    // 1. Применяем температуру
     for (int i = 0; i < n; i++) logits[i] /= temp;
 
-    // 2. Преобразуем в вероятности (сумма = 1.0)
     softmax(logits, n);
 
-    // 3. Собираем токены и их вероятности в массив
     ProbIndex *pi = malloc(n * sizeof(ProbIndex));
     for (int i = 0; i < n; i++) {
         pi[i].prob = logits[i];
         pi[i].id = i;
     }
 
-    // 4. Сортируем от самых вероятных к самым невероятным
     qsort(pi, n, sizeof(ProbIndex), cmp_prob);
 
-    // 5. ЯДЕРНОЕ СЕМПЛИРОВАНИЕ (Top-P)
     float cumulative_prob = 0.0f;
     int last_idx = 0;
     for (int i = 0; i < n; i++) {
         cumulative_prob += pi[i].prob;
         last_idx = i;
         if (cumulative_prob >= top_p) {
-            break; // Отсекаем хвост!
+            break;
         }
     }
 
-    // 6. Семплируем только из оставшейся "надежной" верхушки
-    // Генерируем случайное число в пределах новой усеченной суммы
     float r = ((float)rand() / (float)RAND_MAX) * cumulative_prob;
     float cdf = 0.0f;
-    int selected_token = pi[last_idx].id; // Fallback
+    int selected_token = pi[last_idx].id;
 
     for (int i = 0; i <= last_idx; i++) {
         cdf += pi[i].prob;
